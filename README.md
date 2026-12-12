@@ -13,3 +13,11 @@ npm run build    # build ra dist/
 Công nghệ: Vite, pdf-lib (fork có mã hoá AES), pdf.js, JSZip.
 
 Lưu ý: nén PDF thu nhỏ ảnh JPEG nhúng (giữ nguyên chữ); gỡ mật khẩu dựng lại trang thành ảnh nên chữ không còn chọn được; HEIC chỉ đọc được trên trình duyệt hỗ trợ (Safari).
+
+## Kiểm thử e2e (Playwright)
+
+```bash
+npm run test:e2e           # chạy test + so sánh ảnh snapshot trong e2e/snapshots/
+npm run test:e2e:update    # chụp lại snapshot khi giao diện thay đổi có chủ ý
+```
+Test kiểm tra cả nội dung tệp đầu ra (số trang, xoay, mã hoá, ZIP…) lẫn giao diện từng công cụ.

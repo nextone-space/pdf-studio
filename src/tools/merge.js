@@ -38,7 +38,7 @@ export default {
         <div style="flex:1 1 200px;min-width:0"><div style="font-size:15px;font-weight:600;overflow-wrap:anywhere">${esc(f.file.name)}</div><div class="small" style="margin-top:3px">${f.pages} trang · ${fmtSize(f.file.size)}</div></div>
         <label class="small" style="display:flex;flex-direction:column;gap:4px">Trang cần giữ<input class="fld rng" data-i="${i}" value="${esc(f.range)}" style="width:130px;min-height:36px;font-size:13px"></label>
         <div class="row" style="gap:0"><button class="ib" data-up="${i}" aria-label="Chuyển lên" ${i ? '' : 'disabled'}>${svg('up', { size: 16 })}</button><button class="ib" data-dn="${i}" aria-label="Chuyển xuống" ${i < files.length - 1 ? '' : 'disabled'}>${svg('down', { size: 16 })}</button><button class="ib" data-rm="${i}" aria-label="Xoá tệp">${svg('trash', { size: 16, color: '#B42318' })}</button></div></div>`).join('');
-      $$('.thumbbox', list).forEach((b, i) => { if (files[i].thumb) b.append(files[i].thumb.cloneNode(true)); });
+      $$('.thumbbox', list).forEach((b, i) => { if (files[i].thumb) b.innerHTML = `<img alt="" src="${files[i].thumb}" style="width:100%;height:100%;object-fit:cover;display:block">`; });
       stats();
     };
     list.addEventListener('input', (e) => { if (e.target.classList.contains('rng')) { files[+e.target.dataset.i].range = e.target.value; e.target.style.borderColor = rangeOf(files[+e.target.dataset.i]) ? '' : '#B42318'; stats(); } });
@@ -60,8 +60,7 @@ export default {
           try {
             const pdf = await openPdfjs(file);
             const thumb = await renderPage(pdf, 1, { width: 90 });
-            thumb.style.cssText = 'width:100%;height:100%;object-fit:cover';
-            files.push({ file, pages: pdf.numPages, range: 'Tất cả', thumb });
+            files.push({ file, pages: pdf.numPages, range: 'Tất cả', thumb: thumb.toDataURL('image/jpeg', 0.7) });
           } catch (e) { msg(ui.work, 'err', `Không mở được "${file.name}"${e?.name === 'PasswordException' ? ' (có mật khẩu — hãy gỡ mật khẩu trước)' : ''}.`); }
         }
       });
