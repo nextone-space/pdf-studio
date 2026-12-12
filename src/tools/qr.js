@@ -103,11 +103,11 @@ export default {
         </div>
       </details>`;
     ui.panel.classList.add('qrp');
-    ui.panel.innerHTML = `<h2>Xem trước</h2>
+    ui.panel.innerHTML = `<div class="qrin"><h2>Xem trước</h2>
       <div id="pv" style="background:repeating-conic-gradient(#EEF0F4 0 25%,#fff 0 50%) 0 0/16px 16px;border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;justify-content:center;line-height:0;min-height:200px;align-items:center"></div>
       <div id="warn"></div>
       <div class="sum" id="info"></div>
-      <div class="stack exp" style="margin-top:auto"><button class="cta" id="dpng" disabled>Tải PNG</button><div class="row"><button class="btn2" id="dsvg" style="flex:1" disabled>Tải SVG (vector)</button><button class="btn2" id="cp" style="flex:1" disabled>Sao chép ảnh</button></div></div>`;
+      <div class="stack exp" style="margin-top:auto"><button class="cta" id="dpng" disabled>Tải PNG</button><div class="row"><button class="btn2" id="dsvg" style="flex:1" disabled>Tải SVG (vector)</button><button class="btn2" id="cp" style="flex:1" disabled>Sao chép ảnh</button></div></div></div>`;
 
     // ---------- build form / sync ----------
     const drawForm = () => {

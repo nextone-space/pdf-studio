@@ -377,6 +377,18 @@ test('qr: layouts are shown as pictures and advanced options stay collapsed unti
   await expect(page.locator('#presets .pcard[aria-pressed=true]')).toHaveCount(0); // hand-tuned = custom
 });
 
+test('qr: on desktop the preview column stays in view while the options scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto('/#/qr');
+  await openAdv(page); // makes the middle column long
+  const h = await page.evaluate(() => document.documentElement.scrollHeight);
+  expect(h).toBeGreaterThan(1400);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const pv = await page.locator('#pv').boundingBox(), dl = await page.locator('#dpng').boundingBox();
+  expect(pv.y).toBeGreaterThanOrEqual(0); expect(pv.y + pv.height).toBeLessThanOrEqual(800);
+  expect(dl.y).toBeGreaterThanOrEqual(0); expect(dl.y + dl.height).toBeLessThanOrEqual(800);
+});
+
 test.describe('phone layout', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test('no sideways scrolling; nav is a swipe strip; QR preview + download stay on screen', async ({ page }) => {
