@@ -298,6 +298,12 @@ test('scan: ruled-line removal wipes straight lines but keeps pen strokes crossi
 });
 
 /* ------------------------------ utilities ------------------------------ */
+/** Advanced QR options are collapsed by default: open the panel and every group inside it. */
+async function openAdv(page) {
+  if (!(await page.locator('#adv').evaluate((d) => d.open))) await page.click('#adv > summary');
+  await page.evaluate(() => document.querySelectorAll('#adv details').forEach((d) => { d.open = true; }));
+}
+
 async function readQr(page, buffer, name = 'qr.png') {
   await page.goto('/#/qrread');
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#pick')]);
@@ -309,10 +315,10 @@ test('qr: every layout preset produces a code that decodes back to the same text
   const text = 'https://example.com/xin-chao?x=1&ten=Nguyễn Văn A';
   await page.goto('/#/qr');
   await page.fill('#f-url-url', text);
-  const presets = await page.locator('#presets button').allTextContents();
+  const presets = await page.locator('#presets button').evaluateAll((b) => b.map((x) => x.dataset.p));
   expect(presets.length).toBeGreaterThanOrEqual(8);
   for (const p of presets) {
-    await page.click(`#presets button:text-is("${p}")`);
+    await page.click(`#presets button[data-p="${p}"]`);
     await expect(page.locator('#dpng')).toBeEnabled();
     const f = await download(page, () => page.click('#dpng'));
     expect(f.name).toBe('qr-url.png');
@@ -326,21 +332,24 @@ test('qr: logo forces level H, gradient + all dot shapes still scan; snapshot', 
   const logo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC', 'base64');
   await page.goto('/#/qr');
   await page.fill('#f-url-url', 'https://example.com/logo-test');
+  await openAdv(page);
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#logo')]);
   await fc.setFiles([{ name: 'l.png', mimeType: 'image/png', buffer: logo }]);
   await expect(page.locator('#info')).toContainText('H · 30%');
-  await page.click('#presets button:text-is("Gradient")');
+  await page.click('#presets button[data-p="Gradient"]');
   await expect(page.locator('#warn .note')).toHaveCount(0); // dark dots on a white background: no warning
   await page.evaluate(() => document.querySelectorAll('*').forEach((e) => { e.scrollTop = 0; }));
   await expect(page).toHaveScreenshot('qr.png');
   const bad = [];
-  for (const shape of ['Vuông', 'Bo góc', 'Chấm tròn', 'Kim cương', 'Liền mạch', 'Thanh dọc', 'Thanh ngang']) {
+  for (const shape of ['square', 'rounded', 'dots', 'diamond', 'liquid', 'vbars', 'hbars']) {
     await page.goto('/#/qr');
     await page.fill('#f-url-url', 'https://example.com/logo-test');
+    await openAdv(page);
     const [fc2] = await Promise.all([page.waitForEvent('filechooser'), page.click('#logo')]);
     await fc2.setFiles([{ name: 'l.png', mimeType: 'image/png', buffer: logo }]);
-    await page.click('#presets button:text-is("Gradient")');
-    await page.click(`[data-grp=shape] button:text-is("${shape}")`);
+    await page.click('#presets button[data-p="Gradient"]');
+    await openAdv(page);
+    await page.click(`[data-grp=shape] [data-v="${shape}"]`);
     const f = await download(page, () => page.click('#dpng'));
     await page.goto('/#/qrread');
     const [fc3] = await Promise.all([page.waitForEvent('filechooser'), page.click('#pick')]);
@@ -350,6 +359,51 @@ test('qr: logo forces level H, gradient + all dot shapes still scan; snapshot', 
     if (got !== 'https://example.com/logo-test') bad.push(shape);
   }
   expect(bad, 'shapes that failed to scan with logo + gradient').toEqual([]);
+});
+
+test('qr: layouts are shown as pictures and advanced options stay collapsed until asked for', async ({ page }) => {
+  await page.goto('/#/qr');
+  await expect(page.locator('#presets .pcard')).toHaveCount(8);
+  await expect(page.locator('#presets .pcard svg')).toHaveCount(8); // every layout has a live thumbnail
+  await expect(page.locator('#presets .pcard[aria-pressed=true]')).toHaveAttribute('data-p', 'Cổ điển');
+  expect(await page.locator('#adv').evaluate((d) => d.open)).toBe(false);
+  await expect(page.locator('#ecc')).toBeHidden();
+  await page.click('#presets .pcard:has-text("Chấm tròn")');
+  await expect(page.locator('#presets .pcard[aria-pressed=true]')).toHaveAttribute('data-p', 'Chấm tròn');
+  await page.click('#adv > summary');
+  await expect(page.locator('[data-grp=shape] .vopt svg')).toHaveCount(7); // option buttons are illustrated too
+  await expect(page.locator('[data-grp=eyeOuter] .vopt svg')).toHaveCount(4);
+  await page.click('[data-grp=shape] .vopt:has-text("Kim cương")');
+  await expect(page.locator('#presets .pcard[aria-pressed=true]')).toHaveCount(0); // hand-tuned = custom
+});
+
+test.describe('phone layout', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test('no sideways scrolling; nav is a swipe strip; QR preview + download stay on screen', async ({ page }) => {
+    for (const route of ['#/', '#/qr', '#/qrread', '#/unixtime', '#/base64', '#/scan', '#/images']) {
+      await page.goto('/' + route);
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(over, `horizontal overflow on ${route}`).toBeLessThanOrEqual(1);
+    }
+    await page.goto('/#/qr');
+    const nav = await page.locator('.side').boundingBox();
+    expect(nav.height).toBeLessThan(80); // one row, not a wall of links
+    await page.evaluate(() => window.scrollTo(0, 900));
+    const dl = await page.locator('#dpng').boundingBox();
+    expect(dl.y).toBeGreaterThanOrEqual(0); expect(dl.y + dl.height).toBeLessThanOrEqual(844); // still reachable after scrolling
+    await expect(page.locator('#pv svg')).toBeVisible();
+  });
+});
+
+test('site: favicon, manifest and Vercel analytics are wired up', async ({ page, request }) => {
+  const reqs = [];
+  page.on('request', (r) => reqs.push(r.url()));
+  await page.goto('/#/');
+  await expect(page.locator('link[rel=icon][type="image/svg+xml"]')).toHaveCount(1);
+  for (const href of ['/favicon.svg', '/favicon.ico', '/apple-touch-icon.png', '/site.webmanifest', '/icon-192.png', '/icon-512.png']) {
+    const r = await request.get(href); expect(r.ok(), href).toBeTruthy();
+  }
+  await expect(page.locator('script[src*="_vercel/insights"]')).toHaveCount(1);
 });
 
 test('qr reader: finds several codes in one picture and classifies Wi-Fi', async ({ page }) => {

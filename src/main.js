@@ -2,6 +2,11 @@ import './style.css';
 import { $, $$, esc, svg, pickFiles, bindDrop, isPdf, isImage, fmtSize } from './lib/util.js';
 import { store } from './lib/store.js';
 import { tools } from './tools/index.js';
+import { inject, pageview } from '@vercel/analytics';
+
+// Vercel Web Analytics: page views only (route names, never file names or contents).
+// The app uses hash routes, so auto-tracking is off and each route change is reported by hand.
+inject({ disableAutoTrack: true });
 
 const app = document.getElementById('app');
 const side = (cur) => `
@@ -26,13 +31,16 @@ function route() {
   document.title = `PDF Studio – ${tool.title}`;
   cleanup = tool.mount(root) || null;
   window.scrollTo(0, 0);
+  $('.side .nav.on')?.scrollIntoView({ inline: 'center', block: 'nearest' }); // mobile: keep the active tab in view
+  const r = '/' + (tool ? id : '');
+  pageview({ route: r, path: r });
 }
 addEventListener('hashchange', route);
 
 function home(root) {
   const pending = store.files;
   root.innerHTML = `
-  <div style="padding:32px 40px;display:flex;flex-direction:column;gap:28px;max-width:1200px">
+  <div class="homew" style="padding:32px 40px;display:flex;flex-direction:column;gap:28px;max-width:1200px">
     <header class="head">
       <div><h1 style="margin:0;font-size:28px">Bạn muốn làm gì với PDF hôm nay?</h1>
       <p style="margin:6px 0 0;font-size:15px;color:var(--mute)">Kéo thả tệp vào đây, rồi chọn công cụ. Mọi xử lý diễn ra ngay trên máy bạn.</p></div>

@@ -69,7 +69,7 @@ export function alignmentCenters(version, n) {
 
 /** Build the full SVG string for a model from encode(). Returns {svg, w, h} in viewBox units. */
 export function buildSvg(model, st) {
-  const { n } = model, m = st.margin, S = n + m * 2;
+  const { n } = model, m = st.margin, S = n + m * 2, gid = st.gid || 'g';
   const inEye = (r, c) => (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
   // logo knock-out box (in modules), centred
   let box = null;
@@ -114,9 +114,9 @@ export function buildSvg(model, st) {
     eyeDot += eyePath(st.eyeInner, x + 2, y + 2, 3);
   }
 
-  const fgFill = st.gradient ? 'url(#g)' : st.fg, eyeFill = st.eyeSame ? fgFill : st.eyeColor;
+  const fgFill = st.gradient ? `url(#${gid})` : st.fg, eyeFill = st.eyeSame ? fgFill : st.eyeColor;
   const rad = (st.angle * Math.PI) / 180, gx = Math.cos(rad), gy = Math.sin(rad);
-  const defs = st.gradient ? `<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="${f(S / 2 - (gx * S) / 2)}" y1="${f(S / 2 - (gy * S) / 2)}" x2="${f(S / 2 + (gx * S) / 2)}" y2="${f(S / 2 + (gy * S) / 2)}"><stop offset="0" stop-color="${st.fg}"/><stop offset="1" stop-color="${st.fg2}"/></linearGradient>` : '';
+  const defs = st.gradient ? `<linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="${f(S / 2 - (gx * S) / 2)}" y1="${f(S / 2 - (gy * S) / 2)}" x2="${f(S / 2 + (gx * S) / 2)}" y2="${f(S / 2 + (gy * S) / 2)}"><stop offset="0" stop-color="${st.fg}"/><stop offset="1" stop-color="${st.fg2}"/></linearGradient>` : '';
   const bgRect = (w, h, rx) => (st.transparent ? '' : `<rect width="${w}" height="${h}" rx="${rx}" fill="${st.bg}"/>`);
 
   let logo = '';
