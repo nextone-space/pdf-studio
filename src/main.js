@@ -60,7 +60,7 @@ function home(root) {
     if (!store.files.length) { pend.innerHTML = ''; return; }
     const pdfs = store.files.filter(isPdf), imgs = store.files.filter(isImage);
     const sug = [];
-    if (imgs.length) sug.push(['images', 'Tạo PDF từ ảnh']);
+    if (imgs.length) sug.push(['scan', 'Làm sạch ảnh chụp'], ['images', 'Tạo PDF từ ảnh']);
     if (pdfs.length > 1) sug.push(['merge', 'Gộp PDF']);
     if (pdfs.length) sug.push(['split', 'Tách PDF'], ['compress', 'Nén PDF'], ['rotate', 'Xoay trang'], ['watermark', 'Đóng dấu'], ['protect', 'Đặt mật khẩu'], ['pdf2img', 'PDF sang ảnh']);
     pend.innerHTML = `<div class="stack" style="align-items:center;margin-top:8px"><div class="okmsg">Đã chọn ${store.files.length} tệp (${fmtSize(store.files.reduce((s, f) => s + f.size, 0))}). Chọn công cụ để xử lý:</div>

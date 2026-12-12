@@ -31,7 +31,7 @@ const settle = (page) => page.waitForFunction(() => document.querySelectorAll('.
 test('home: drop zone and tool grid', async ({ page }) => {
   await page.goto('/#/');
   await expect(page.getByRole('heading', { name: 'Bạn muốn làm gì với PDF hôm nay?' })).toBeVisible();
-  await expect(page.locator('.tool')).toHaveCount(8);
+  await expect(page.locator('.tool')).toHaveCount(9);
   await page.fill('#q', 'nén');
   await expect(page.locator('.tool')).toHaveCount(1);
   await page.fill('#q', '');
@@ -189,4 +189,85 @@ test('images: hovering a dragged item over a neighbour does not flicker', async 
   await page.mouse.up();
   await expect(page.locator('.landing, .ghost')).toHaveCount(0);
   expect(await page.locator('.pg .small').allTextContents()).toEqual(['2.png', '1.png', '3.png', '4.png']);
+});
+
+// A synthetic "phone photo": a yellow-cast sheet with a shadow, shot at an angle on a dark brown table.
+async function fakePhoto(page) {
+  const dataUrl = await page.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = 1200; c.height = 900;
+    const g = c.getContext('2d');
+    g.fillStyle = '#5b4026'; g.fillRect(0, 0, 1200, 900);
+    const Q = [[250, 110], [960, 170], [905, 810], [190, 735]];
+    const grad = g.createLinearGradient(190, 0, 960, 0);
+    grad.addColorStop(0, '#d9c58f'); grad.addColorStop(0.5, '#f0dfae'); grad.addColorStop(1, '#bfa874'); // yellow paper + shadow on the right
+    g.fillStyle = grad; g.beginPath(); Q.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fill();
+    g.strokeStyle = '#2a2a2a'; g.lineWidth = 7;
+    for (let i = 0; i < 9; i++) { const t = 0.16 + i * 0.08; const a = [250 + (190 - 250) * t + 60, 110 + (735 - 110) * t], b = [960 + (905 - 960) * t - 80, 170 + (810 - 170) * t]; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); }
+    return c.toDataURL('image/png');
+  });
+  return Buffer.from(dataUrl.split(',')[1], 'base64');
+}
+
+test('scan: finds the sheet, flattens it, removes yellow cast and shadow', async ({ page }) => {
+  const buffer = await fakePhoto(page);
+  await page.goto('/#/scan');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#add')]);
+  await fc.setFiles([{ name: 'photo.png', mimeType: 'image/png', buffer }]);
+  await expect(page.locator('#res')).toBeVisible();
+  await expect(page.locator('.hd')).toHaveCount(4);
+
+  // auto-detected corners are near the real sheet corners (normalised)
+  const corners = await page.$$eval('.hd', (hs) => hs.map((h) => [parseFloat(h.style.left) / 100, parseFloat(h.style.top) / 100]));
+  const truth = [[250 / 1200, 110 / 900], [960 / 1200, 170 / 900], [905 / 1200, 810 / 900], [190 / 1200, 735 / 900]];
+  corners.forEach(([x, y], i) => { expect(Math.abs(x - truth[i][0])).toBeLessThan(0.03); expect(Math.abs(y - truth[i][1])).toBeLessThan(0.03); });
+
+  // result: paper is white & neutral edge to edge, ink stays dark, aspect ≈ real sheet
+  const st = await page.evaluate(() => {
+    const cv = document.querySelector('#res'), g = cv.getContext('2d'), w = cv.width, h = cv.height;
+    const px = (x, y) => g.getImageData(Math.round(x * w), Math.round(y * h), 1, 1).data;
+    const probes = [[0.04, 0.04], [0.5, 0.03], [0.96, 0.04], [0.04, 0.96], [0.96, 0.96], [0.97, 0.5]].map(([x, y]) => px(x, y));
+    const all = g.getImageData(0, 0, w, h).data; let min = 255;
+    for (let i = 0; i < all.length; i += 4) min = Math.min(min, all[i]);
+    return { w, h, probes: probes.map((p) => [p[0], p[1], p[2]]), min };
+  });
+  for (const [r, g, b] of st.probes) { expect(Math.min(r, g, b)).toBeGreaterThan(235); expect(Math.abs(r - b)).toBeLessThan(14); }
+  expect(st.min).toBeLessThan(110);
+  expect(st.w / st.h).toBeGreaterThan(0.95); expect(st.w / st.h).toBeLessThan(1.25);
+  await expect(page).toHaveScreenshot('scan.png');
+
+  const f = await download(page, () => page.click('#pdf'));
+  const d = await PDFDocument.load(f.buf);
+  expect(d.getPageCount()).toBe(1);
+  expect(f.buf.length).toBeGreaterThan(20000);
+});
+
+test('scan: dragging a corner handle changes the result', async ({ page }) => {
+  const buffer = await fakePhoto(page);
+  await page.goto('/#/scan');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#add')]);
+  await fc.setFiles([{ name: 'photo.png', mimeType: 'image/png', buffer }]);
+  await expect(page.locator('.hd')).toHaveCount(4);
+  const before = await page.$eval('#res', (c) => c.toDataURL());
+  const hd = await page.locator('.hd >> nth=2').boundingBox();
+  await page.mouse.move(hd.x + hd.width / 2, hd.y + hd.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(hd.x - 120, hd.y - 120, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+  expect(await page.$eval('#res', (c) => c.toDataURL())).not.toBe(before);
+});
+
+test('scan: black & white mode gives a clean 1-bit-looking page, PDF export works', async ({ page }) => {
+  const buffer = await fakePhoto(page);
+  await page.goto('/#/scan');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#add')]);
+  await fc.setFiles([{ name: 'photo.png', mimeType: 'image/png', buffer }]);
+  await expect(page.locator('.hd')).toHaveCount(4);
+  await page.click('#modes [data-k=bw]');
+  await page.waitForTimeout(250);
+  const ratio = await page.$eval('#res', (cv) => { const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let pure = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 25 || d[i] > 230) pure++; return pure / (d.length / 4); });
+  expect(ratio).toBeGreaterThan(0.97);
+  await expect(page).toHaveScreenshot('scan-bw.png');
+  const f = await download(page, () => page.click('#pdf'));
+  expect(await pages(f.buf)).toBe(1);
 });

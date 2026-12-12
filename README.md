@@ -2,7 +2,7 @@
 
 Bộ công cụ PDF chạy hoàn toàn trên trình duyệt (tệp không rời khỏi máy), triển khai theo thiết kế "Giao diện công cụ PDF".
 
-Công cụ: Ảnh sang PDF · Gộp · Tách · Nén · Xoay trang · Đóng dấu/Watermark · Đặt/gỡ mật khẩu · PDF sang ảnh.
+Công cụ: Ảnh sang PDF · Làm sạch ảnh chụp (cắt viền, nắn thẳng, khử ám màu/bóng để in) · Gộp · Tách · Nén · Xoay trang · Đóng dấu/Watermark · Đặt/gỡ mật khẩu · PDF sang ảnh.
 
 ```bash
 npm install
