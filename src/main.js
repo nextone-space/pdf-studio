@@ -10,7 +10,9 @@ const side = (cur) => `
   <a class="nav ${cur === 'home' ? 'on' : ''}" href="#/">${svg('home')}Trang chủ</a>
   ${tools.filter((t) => t.main).map((t) => `<a class="nav ${cur === t.id ? 'on' : ''}" href="#/${t.id}">${svg(t.icon)}${t.title}</a>`).join('')}
   <div class="sep"></div><span class="cap">CÔNG CỤ KHÁC</span>
-  ${tools.filter((t) => !t.main).map((t) => `<a class="nav sm ${cur === t.id ? 'on' : ''}" href="#/${t.id}">${t.title}</a>`).join('')}
+  ${tools.filter((t) => !t.main && !t.group).map((t) => `<a class="nav sm ${cur === t.id ? 'on' : ''}" href="#/${t.id}">${t.title}</a>`).join('')}
+  <div class="sep"></div><span class="cap">TIỆN ÍCH</span>
+  ${tools.filter((t) => t.group === 'util').map((t) => `<a class="nav sm ${cur === t.id ? 'on' : ''}" href="#/${t.id}">${svg(t.icon, { size: 16 })}${t.title}</a>`).join('')}
 </aside>`;
 
 let cleanup = null;
@@ -44,12 +46,17 @@ function home(root) {
       <div class="row" style="justify-content:center;margin-top:6px"><button class="cta" id="pick" style="min-height:44px;font-size:15px;padding:0 22px">Chọn tệp từ máy</button></div>
       <div id="pend" style="width:100%"></div>
     </section>
-    <section class="stack" style="gap:14px"><h2 style="margin:0;font-size:17px">Công cụ</h2><div class="tools" id="tools"></div></section>
+    <section class="stack" style="gap:14px"><h2 style="margin:0;font-size:17px">Công cụ PDF &amp; ảnh</h2><div class="tools" id="tools"></div></section>
+    <section class="stack" style="gap:14px" id="usec"><h2 style="margin:0;font-size:17px">Tiện ích</h2><div class="tools" id="utils"></div></section>
   </div>`;
   const grid = $('#tools', root);
+  const card = (t) => `<a class="tool" href="#/${t.id}"><div class="tico" style="background:${t.tint}">${svg(t.icon, { size: 20, color: t.color })}</div><b>${t.title}</b><span>${t.desc}</span></a>`;
   const draw = (q = '') => {
-    const list = tools.filter((t) => (t.title + t.desc).toLowerCase().includes(q.toLowerCase()));
-    grid.innerHTML = list.map((t) => `<a class="tool" href="#/${t.id}"><div class="tico" style="background:${t.tint}">${svg(t.icon, { size: 20, color: t.color })}</div><b>${t.title}</b><span>${t.desc}</span></a>`).join('') || '<span class="hint">Không có công cụ phù hợp.</span>';
+    const m = (t) => (t.title + t.desc).toLowerCase().includes(q.toLowerCase());
+    const a = tools.filter((t) => !t.group && m(t)), b = tools.filter((t) => t.group === 'util' && m(t));
+    grid.innerHTML = a.map(card).join('') || '<span class="hint">Không có công cụ phù hợp.</span>';
+    $('#utils', root).innerHTML = b.map(card).join('') || '<span class="hint">Không có tiện ích phù hợp.</span>';
+    $('#usec', root).hidden = !b.length && !!q;
   };
   draw();
   $('#q', root).addEventListener('input', (e) => draw(e.target.value));

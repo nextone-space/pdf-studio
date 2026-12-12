@@ -31,7 +31,7 @@ const settle = (page) => page.waitForFunction(() => document.querySelectorAll('.
 test('home: drop zone and tool grid', async ({ page }) => {
   await page.goto('/#/');
   await expect(page.getByRole('heading', { name: 'Bạn muốn làm gì với PDF hôm nay?' })).toBeVisible();
-  await expect(page.locator('.tool')).toHaveCount(9);
+  await expect(page.locator('.tool')).toHaveCount(13);
   await page.fill('#q', 'nén');
   await expect(page.locator('.tool')).toHaveCount(1);
   await page.fill('#q', '');
@@ -295,4 +295,153 @@ test('scan: ruled-line removal wipes straight lines but keeps pen strokes crossi
   expect(after.line).toBeGreaterThan(245);
   expect(after.ink).toBeLessThan(120);
   expect(after.inkOnLine).toBeLessThan(120);
+});
+
+/* ------------------------------ utilities ------------------------------ */
+async function readQr(page, buffer, name = 'qr.png') {
+  await page.goto('/#/qrread');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#pick')]);
+  await fc.setFiles([{ name, mimeType: 'image/png', buffer }]);
+  await expect(page.locator('#out .card').first()).toBeVisible({ timeout: 20000 });
+}
+
+test('qr: every layout preset produces a code that decodes back to the same text', async ({ page }) => {
+  const text = 'https://example.com/xin-chao?x=1&ten=Nguyễn Văn A';
+  await page.goto('/#/qr');
+  await page.fill('#f-url-url', text);
+  const presets = await page.locator('#presets button').allTextContents();
+  expect(presets.length).toBeGreaterThanOrEqual(8);
+  for (const p of presets) {
+    await page.click(`#presets button:text-is("${p}")`);
+    await expect(page.locator('#dpng')).toBeEnabled();
+    const f = await download(page, () => page.click('#dpng'));
+    expect(f.name).toBe('qr-url.png');
+    await readQr(page, f.buf);
+    await expect(page.locator('#out textarea').first(), `preset ${p}`).toHaveValue(text);
+    await page.goto('/#/qr'); await page.fill('#f-url-url', text);
+  }
+});
+
+test('qr: logo forces level H, gradient + all dot shapes still scan; snapshot', async ({ page }) => {
+  const logo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC', 'base64');
+  await page.goto('/#/qr');
+  await page.fill('#f-url-url', 'https://example.com/logo-test');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#logo')]);
+  await fc.setFiles([{ name: 'l.png', mimeType: 'image/png', buffer: logo }]);
+  await expect(page.locator('#info')).toContainText('H · 30%');
+  await page.click('#presets button:text-is("Gradient")');
+  await expect(page.locator('#warn .note')).toHaveCount(0); // dark dots on a white background: no warning
+  await page.evaluate(() => document.querySelectorAll('*').forEach((e) => { e.scrollTop = 0; }));
+  await expect(page).toHaveScreenshot('qr.png');
+  const bad = [];
+  for (const shape of ['Vuông', 'Bo góc', 'Chấm tròn', 'Kim cương', 'Liền mạch', 'Thanh dọc', 'Thanh ngang']) {
+    await page.goto('/#/qr');
+    await page.fill('#f-url-url', 'https://example.com/logo-test');
+    const [fc2] = await Promise.all([page.waitForEvent('filechooser'), page.click('#logo')]);
+    await fc2.setFiles([{ name: 'l.png', mimeType: 'image/png', buffer: logo }]);
+    await page.click('#presets button:text-is("Gradient")');
+    await page.click(`[data-grp=shape] button:text-is("${shape}")`);
+    const f = await download(page, () => page.click('#dpng'));
+    await page.goto('/#/qrread');
+    const [fc3] = await Promise.all([page.waitForEvent('filechooser'), page.click('#pick')]);
+    await fc3.setFiles([{ name: 'q.png', mimeType: 'image/png', buffer: f.buf }]);
+    await page.locator('#out .card, #out .err').first().waitFor({ timeout: 20000 });
+    const got = await page.locator('#out textarea').first().inputValue({ timeout: 500 }).catch(() => null);
+    if (got !== 'https://example.com/logo-test') bad.push(shape);
+  }
+  expect(bad, 'shapes that failed to scan with logo + gradient').toEqual([]);
+});
+
+test('qr reader: finds several codes in one picture and classifies Wi-Fi', async ({ page }) => {
+  // make two codes through the generator, then paste them side by side into one image
+  const grab = async (type, fill) => { await page.goto('/#/qr'); if (type) await page.click(`#types button:text-is("${type}")`); await fill(); return (await download(page, () => page.click('#dpng'))).buf.toString('base64'); };
+  const a = await grab('Wi‑Fi', async () => { await page.fill('#f-wifi-ssid', 'Quan Cafe'); await page.fill('#f-wifi-pass', 'mat;khau:1'); });
+  const b = await grab('Văn bản', async () => { await page.fill('#f-text-text', 'MÃ SỐ 2'); });
+  await page.goto('/#/qrread');
+  const sheet = await page.evaluate(async ([x, y]) => {
+    const load = (d) => new Promise((r) => { const i = new Image(); i.onload = () => r(i); i.src = 'data:image/png;base64,' + d; });
+    const [i1, i2] = await Promise.all([load(x), load(y)]);
+    const c = document.createElement('canvas'); c.width = 2200; c.height = 1100; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 2200, 1100);
+    g.drawImage(i1, 40, 40, 1000, 1000); g.drawImage(i2, 1160, 40, 1000, 1000); return c.toDataURL('image/png').split(',')[1];
+  }, [a, b]);
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#pick')]);
+  await fc.setFiles([{ name: 'two.png', mimeType: 'image/png', buffer: Buffer.from(sheet, 'base64') }]);
+  await expect(page.locator('#out .card')).toHaveCount(2, { timeout: 30000 });
+  const all = (await page.locator('#out').innerText()) + '\n' + (await page.locator('#out textarea').evaluateAll((a) => a.map((t) => t.value).join('\n')));
+  expect(all).toContain('Wi‑Fi'); expect(all).toContain('Quan Cafe'); expect(all).toContain('mat;khau:1'); expect(all).toContain('MÃ SỐ 2');
+  await expect(page).toHaveScreenshot('qrread.png');
+});
+
+test('qr reader: reports a clear error when the picture has no QR', async ({ page }) => {
+  await page.goto('/#/qrread');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#pick')]);
+  await fc.setFiles([{ name: 'x.png', mimeType: 'image/png', buffer: png }]);
+  await expect(page.locator('#out .err')).toContainText('Không tìm thấy');
+});
+
+test('unix time: seconds / ms detection, timezone, and reverse conversion', async ({ page }) => {
+  await page.goto('/#/unixtime');
+  await page.fill('#ts', '1700000000');
+  const out = page.locator('#ts-out');
+  await expect(out).toContainText('giây');
+  await expect(out).toContainText('2023-11-14 22:13:20.000'); // UTC
+  await expect(out).toContainText('2023-11-15 05:13:20.000'); // Asia/Ho_Chi_Minh
+  await expect(out).toContainText('2023-11-15T05:13:20.000+07:00');
+  await expect(out).toContainText('Wed, 15 Nov 2023 05:13:20 +0700');
+  await expect(out).toContainText('2023-W46');
+  await page.fill('#ts', '1700000000123');
+  await expect(out).toContainText('mili giây');
+  await expect(out).toContainText('22:13:20.123');
+  await page.fill('#ts', '1700000000123456789');
+  await expect(out).toContainText('nano giây');
+  await page.fill('#ts', 'abc'); await expect(out.locator('.err')).toBeVisible();
+  await page.selectOption('#tz', 'America/New_York'); await page.fill('#ts', '1700000000');
+  await expect(out).toContainText('2023-11-14 17:13:20.000');
+  // ngày giờ → timestamp, Vietnam time
+  await page.selectOption('#tz', 'Asia/Ho_Chi_Minh');
+  await page.fill('#dt', '2023-11-15T05:13:20');
+  await expect(page.locator('#dt-out')).toContainText('1700000000');
+  // DST: 2024-03-10 03:00 in New York is already EDT (UTC-4) → 07:00 UTC
+  await page.selectOption('#tz', 'America/New_York'); await page.fill('#dt', '2024-03-10T03:00');
+  await expect(page.locator('#dt-out')).toContainText('1710054000');
+  await page.fill('#bulk', '0\n1700000000\nxyz');
+  await expect(page.locator('#bulk-out tbody tr')).toHaveCount(3);
+  await expect(page.locator('#bulk-out')).toContainText('1970-01-01');
+  await page.fill('#ts', '1700000000'); await page.selectOption('#tz', 'Asia/Ho_Chi_Minh');
+  await expect(page).toHaveScreenshot('unixtime.png', { mask: [page.locator('#now-s'), page.locator('#now-ms'), page.locator('#dt'), page.locator('#ts-out > *').filter({ hasText: 'So với hiện tại' })] , maxDiffPixelRatio: 0.03 });
+});
+
+test('base64: text round trip incl. UTF-8, url-safe, wrap, tolerant decode and errors', async ({ page }) => {
+  await page.goto('/#/base64');
+  await page.fill('#in', 'Xin chào ✓');
+  await expect(page.locator('#out')).toHaveValue('WGluIGNow6BvIOKckw==');
+  await page.check('#us'); await page.uncheck('#pd'); await page.fill('#in', '??>>~~');
+  await expect(page.locator('#out')).toHaveValue('Pz8-Pn5-'); // url-safe (+→-, /→_)
+  await page.uncheck('#us'); await expect(page.locator('#out')).toHaveValue('Pz8+Pn5+');
+  await page.fill('#in', 'a'.repeat(100)); await page.selectOption('#wr', '76');
+  expect((await page.inputValue('#out')).split('\n')[0].length).toBe(76);
+  await page.selectOption('#wr', '0'); await page.check('#pd'); await page.check('#du'); await page.fill('#in', 'hi');
+  await expect(page.locator('#out')).toHaveValue('data:text/plain;base64,aGk=');
+  await page.uncheck('#du');
+  await page.click('[data-m=dec]');
+  await page.fill('#in', ' WGluIGNo\nw6BvIOKckw ');       // whitespace + missing padding
+  await expect(page.locator('#out')).toHaveValue('Xin chào ✓');
+  await page.fill('#in', 'Pz8-Pn5-'); await expect(page.locator('#out')).toHaveValue('??>>~~');
+  await page.fill('#in', 'abc$def'); await expect(page.locator('.err')).toContainText('vị trí 4');
+  await page.fill('#in', 'A'); await expect(page.locator('.err')).toContainText('không hợp lệ');
+  await expect(page).toHaveScreenshot('base64.png');
+});
+
+test('base64: binary file round trip with image preview and download', async ({ page }) => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await page.goto('/#/base64');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#pickf')]);
+  await fc.setFiles([{ name: 'dot.png', mimeType: 'image/png', buffer: png }]);
+  await expect(page.locator('#out')).toHaveValue(png.toString('base64'));
+  await page.click('#swap'); // result → input, switch to decode
+  await expect(page.locator('#prev img')).toBeVisible();
+  const f = await download(page, () => page.click('#dl'));
+  expect(f.name).toBe('giai-ma.png');
+  expect(Buffer.compare(f.buf, png)).toBe(0);
 });
