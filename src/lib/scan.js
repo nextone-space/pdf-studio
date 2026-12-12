@@ -105,6 +105,33 @@ function biggestBlob(mask, w, h) {
 
 const polyArea = (q) => Math.abs(q.reduce((s, p, i) => { const n = q[(i + 1) % 4]; return s + p[0] * n[1] - n[0] * p[1]; }, 0)) / 2;
 
+/**
+ * Every side of the candidate must be a real paper edge: clearly brighter (or darker) just inside than just outside.
+ * Sides lying on the photo border are fine. This rejects "lit half of the page" style false detections.
+ */
+function edgesAreReal(c, g, w, h, bright) {
+  const cx = c.reduce((s, p) => s + p[0], 0) / 4, cy = c.reduce((s, p) => s + p[1], 0) / 4;
+  const off = Math.max(3, Math.min(w, h) * 0.03), m = 0.02;
+  const at = (x, y) => g[Math.min(h - 1, Math.max(0, Math.round(y))) * w + Math.min(w - 1, Math.max(0, Math.round(x)))];
+  for (let i = 0; i < 4; i++) {
+    const a = c[i], b = c[(i + 1) % 4];
+    const onBorder = (a[0] < w * m && b[0] < w * m) || (a[0] > w * (1 - m) && b[0] > w * (1 - m)) || (a[1] < h * m && b[1] < h * m) || (a[1] > h * (1 - m) && b[1] > h * (1 - m));
+    if (onBorder) continue;
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+    let nx = -dy / len, ny = dx / len;
+    if (nx * (cx - a[0]) + ny * (cy - a[1]) < 0) { nx = -nx; ny = -ny; }
+    let good = 0, n = 0, sum = 0;
+    for (let k = 1; k < 24; k++) {
+      const t = k / 24, x = a[0] + dx * t, y = a[1] + dy * t;
+      if (x < off || y < off || x > w - off || y > h - off) continue; // outside side is off-photo
+      const d = (at(x + nx * off, y + ny * off) - at(x - nx * off, y - ny * off)) * (bright ? 1 : -1);
+      n++; sum += d; if (d > 14) good++;
+    }
+    if (n && (good / n < 0.6 || sum / n < 20)) return false;
+  }
+  return true;
+}
+
 /** Auto-detect the sheet. Returns normalised [TL,TR,BR,BL] (0..1) and whether a sheet was really found. */
 export function detectQuad(canvas) {
   const sm = fitCanvas(canvas, 420), w = sm.width, h = sm.height;
@@ -124,6 +151,7 @@ export function detectQuad(canvas) {
     const cover = b.count / (w * h), qa = polyArea(b.corners);
     if (cover < 0.12 || cover > 0.985 || qa < 1) continue;
     const score = b.count / qa; // how rectangular the blob is
+    if (!edgesAreReal(b.corners, g, w, h, bright)) continue;
     if (!best || score > best.score) best = { score, corners: b.corners };
   }
   if (!best || best.score < 0.55) return { quad: fullQuad(), found: false };
@@ -193,7 +221,7 @@ export function warp(src, quad, maxSide) {
 function estimateBackground(cv) {
   const small = fitCanvas(cv, 180), w = small.width, h = small.height;
   const px = small.getContext('2d').getImageData(0, 0, w, h).data;
-  const r = Math.max(2, Math.round(Math.max(w, h) / 36));
+  const r = Math.max(3, Math.round(Math.max(w, h) / 20));
   const out = small.getContext('2d').createImageData(w, h);
   for (let ch = 0; ch < 3; ch++) {
     const a = new Uint8Array(w * h), tmp = new Uint8Array(w * h);
@@ -209,6 +237,40 @@ function estimateBackground(cv) {
   g.imageSmoothingQuality = 'high';
   g.drawImage(small, 0, 0, big.width, big.height);
   return g.getImageData(0, 0, big.width, big.height).data;
+}
+
+
+/** Remove long straight dark runs (ruled/grid lines, dark gutters) while keeping strokes that cross them. ink: Uint8Array(w*h) */
+function removeRuledLines(d, w, h, ink) {
+  const lenH = Math.max(30, Math.round(w * 0.12)), lenV = Math.max(30, Math.round(h * 0.12));
+  const hl = new Uint8Array(w * h), vl = new Uint8Array(w * h);
+  // A line may wobble by a pixel (page curl, lens) and have small breaks, so look at a 3-px thick band and tolerate 4-px gaps.
+  const scan = (n, m, stepIn, stepOut, minLen, mark) => { // n lines, m pixels each
+    const at = (a, k) => (a >= 0 && a < n && ink[a * stepOut + k * stepIn]) ? 1 : 0;
+    for (let a = 0; a < n; a++) {
+      let start = -1, last = -1, gap = 0;
+      const flush = () => { if (start >= 0 && last - start + 1 >= minLen) for (let k = start; k <= last; k++) { const i = a * stepOut + k * stepIn; if (ink[i] || at(a - 1, k) || at(a + 1, k)) mark[i] = 1; } start = -1; };
+      for (let k = 0; k < m; k++) {
+        if (at(a, k) || at(a - 1, k) || at(a + 1, k)) { if (start < 0) start = k; last = k; gap = 0; }
+        else if (start >= 0 && ++gap > 4) flush();
+      }
+      flush();
+    }
+  };
+  scan(h, w, 1, w, lenH, hl); scan(w, h, w, 1, lenV, vl);
+  const stroke = (i) => ink[i] && !hl[i] && !vl[i];
+  const r = Math.max(5, Math.round(Math.max(w, h) / 220)), out = []; // look past the line band to find the stroke on both sides
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (!hl[i] && !vl[i]) continue;
+      let keep = false;
+      if (hl[i] && y >= r && y < h - r && stroke(i - r * w) && stroke(i + r * w)) keep = true;
+      if (vl[i] && x >= r && x < w - r && stroke(i - r) && stroke(i + r)) keep = true;
+      if (!keep) out.push(i);
+    }
+  }
+  for (const i of out) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255; }
 }
 
 function sharpen(d, w, h, amount) {
@@ -230,7 +292,7 @@ function sharpen(d, w, h, amount) {
  * Returns a new canvas.
  */
 export function enhance(cv, opts) {
-  const { mode = 'color', clean = 0.85, brightness = 0, contrast = 0, sharpen: sh = 0.3 } = opts;
+  const { mode = 'color', clean = 0.85, brightness = 0, contrast = 0, sharpen: sh = 0.3, faint = 0, lines = false } = opts;
   const w = cv.width, h = cv.height;
   const out = makeCanvas(w, h), g = out.getContext('2d');
   g.drawImage(cv, 0, 0);
@@ -255,7 +317,7 @@ export function enhance(cv, opts) {
   acc = 0;
   for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= w * h * 0.35) { hi = v; break; } } // paper covers most of the page
   hi = Math.max(hi, lo + 60);
-  const white = Math.min(255, hi + 4);
+  const white = Math.max(lo + 40, Math.min(255, hi + 4) - faint * 95); // faint>0 whitens light strokes such as ruled lines
   const scale = 255 / Math.max(1, white - lo), f = 1 + contrast * 0.9, gamma = 1 + 0.35 * clean, add = brightness * 70;
   const lut = new Uint8ClampedArray(256);
   for (let v = 0; v < 256; v++) {
@@ -267,6 +329,14 @@ export function enhance(cv, opts) {
 
   sharpen(d, w, h, sh * 1.2);
 
+  if (mode === 'color' && clean > 0) { // bleach leftover tint on light pixels, keep ink colour
+    for (let i = 0; i < d.length; i += 4) {
+      const L = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+      const t = Math.min(1, Math.max(0, (L - 185) / 50)), k = t * t * (3 - 2 * t) * clean;
+      d[i] += (L - d[i]) * k; d[i + 1] += (L - d[i + 1]) * k; d[i + 2] += (L - d[i + 2]) * k;
+    }
+  }
+
   if (mode === 'gray' || mode === 'bw') {
     const h2 = new Uint32Array(256);
     for (let i = 0; i < d.length; i += 4) {
@@ -274,12 +344,33 @@ export function enhance(cv, opts) {
       d[i] = d[i + 1] = d[i + 2] = L; h2[L | 0]++;
     }
     if (mode === 'bw') {
-      const T = Math.min(235, Math.max(90, otsu(h2, w * h) * 0.92 - brightness * 40));
+      // Ink = clearly darker than its own neighbourhood's strongest stroke. Faint ruled lines next to real ink are dropped;
+      // far from any ink a fixed floor decides, so blank ruled areas stay clean.
+      g.putImageData(img, 0, 0);
+      const sm = fitCanvas(out, 240), sw = sm.width, sh2 = sm.height;
+      const sd = sm.getContext('2d').getImageData(0, 0, sw, sh2).data;
+      let dk = new Uint8Array(sw * sh2);
+      for (let i = 0; i < dk.length; i++) dk[i] = 255 - sd[i * 4];
+      const R = 4, tmp = new Uint8Array(sw * sh2);
+      for (let y = 0; y < sh2; y++) for (let x = 0; x < sw; x++) { let m = 0; for (let k = -R; k <= R; k++) { const v = dk[y * sw + Math.min(sw - 1, Math.max(0, x + k))]; if (v > m) m = v; } tmp[y * sw + x] = m; }
+      for (let y = 0; y < sh2; y++) for (let x = 0; x < sw; x++) { let m = 0; for (let k = -R; k <= R; k++) { const v = tmp[Math.min(sh2 - 1, Math.max(0, y + k)) * sw + x]; if (v > m) m = v; } dk[y * sw + x] = m; }
+      dk = boxBlurGray(dk, sw, sh2, 2);
+      for (let i = 0; i < dk.length; i++) { sd[i * 4] = sd[i * 4 + 1] = sd[i * 4 + 2] = dk[i]; sd[i * 4 + 3] = 255; }
+      sm.getContext('2d').putImageData(new ImageData(sd, sw, sh2), 0, 0);
+      const lm = makeCanvas(w, h), lg = lm.getContext('2d'); lg.imageSmoothingQuality = 'high'; lg.drawImage(sm, 0, 0, w, h);
+      const loc = lg.getImageData(0, 0, w, h).data;
+      const floor = Math.max(30, 60 + faint * 60 - brightness * 40);
       for (let i = 0; i < d.length; i += 4) {
-        const t = Math.min(1, Math.max(0, (d[i] - (T - 16)) / 32));
-        d[i] = d[i + 1] = d[i + 2] = t * t * (3 - 2 * t) * 255;
+        const D = 255 - d[i], thr = Math.max(0.55 * loc[i], floor);
+        const t = Math.min(1, Math.max(0, (D - thr * 0.85) / (thr * 0.3)));
+        d[i] = d[i + 1] = d[i + 2] = 255 - t * t * (3 - 2 * t) * 255;
       }
     }
+  }
+  if (lines && mode !== 'none') {
+    const ink = new Uint8Array(w * h), cut = mode === 'bw' ? 140 : 225;
+    for (let i = 0; i < ink.length; i++) ink[i] = (d[i * 4] * 299 + d[i * 4 + 1] * 587 + d[i * 4 + 2] * 114) / 1000 < cut;
+    removeRuledLines(d, w, h, ink);
   }
   g.putImageData(img, 0, 0);
   return out;

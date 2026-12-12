@@ -271,3 +271,28 @@ test('scan: black & white mode gives a clean 1-bit-looking page, PDF export work
   const f = await download(page, () => page.click('#pdf'));
   expect(await pages(f.buf)).toBe(1);
 });
+
+test('scan: ruled-line removal wipes straight lines but keeps pen strokes crossing them', async ({ page }) => {
+  const dataUrl = await page.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = 1000; c.height = 700;
+    const g = c.getContext('2d'); g.fillStyle = '#f4f4f0'; g.fillRect(0, 0, 1000, 700);
+    g.strokeStyle = '#8fa8c8'; g.lineWidth = 3;
+    for (let y = 60; y < 700; y += 60) { g.beginPath(); g.moveTo(0, y); g.lineTo(1000, y); g.stroke(); }
+    for (let x = 60; x < 1000; x += 60) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 700); g.stroke(); }
+    g.strokeStyle = '#101030'; g.lineWidth = 9; g.beginPath(); g.moveTo(215, 272); g.lineTo(215, 328); g.stroke(); // short pen stroke crossing the line y=300
+    return c.toDataURL('image/png');
+  });
+  await page.goto('/#/scan');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#add')]);
+  await fc.setFiles([{ name: 'ruled.png', mimeType: 'image/png', buffer: Buffer.from(dataUrl.split(',')[1], 'base64') }]);
+  await expect(page.locator('#res')).toBeVisible();
+  const probe = () => page.$eval('#res', (cv) => { const g = cv.getContext('2d'), s = cv.width / 1000; const L = (x, y) => { const p = g.getImageData(Math.round(x * s), Math.round(y * s), 1, 1).data; return (p[0] + p[1] + p[2]) / 3; }; return { line: L(500, 300), ink: L(215, 280), inkOnLine: L(215, 300) }; });
+  await page.uncheck('#lines'); await page.waitForTimeout(250);
+  const before = await probe();
+  expect(before.line).toBeLessThan(235);
+  await page.check('#lines'); await page.waitForTimeout(350);
+  const after = await probe();
+  expect(after.line).toBeGreaterThan(245);
+  expect(after.ink).toBeLessThan(120);
+  expect(after.inkOnLine).toBeLessThan(120);
+});

@@ -17,7 +17,7 @@ export default {
     const ui = shell(root, 'Làm sạch ảnh chụp', '<button class="btn-dark" id="add">+ Thêm ảnh</button>');
     ui.panel.hidden = false;
     const imgs = []; let cur = -1;
-    const S = { mode: 'color', clean: 100, brightness: 0, contrast: 0, sharpen: 30, paper: 'A4', margin: 0 };
+    const S = { mode: 'color', clean: 100, brightness: 0, contrast: 0, sharpen: 30, faint: 30, lines: false, paper: 'A4', margin: 0 };
 
     ui.work.innerHTML = `<div class="msgbox"></div>
       <div class="hint">Ảnh chụp bằng điện thoại thường bị nghiêng, lẫn nền bàn, ám vàng và có bóng. Công cụ tự tìm tờ giấy; nếu chưa chính xác, kéo 4 chấm xanh về đúng 4 góc.</div>
@@ -33,7 +33,8 @@ export default {
       <button class="dropslim" id="slim">Kéo ảnh chụp tài liệu vào đây, hoặc nhấp để chọn</button>`;
     ui.panel.innerHTML = `<h2>Làm sạch & tối ưu để in</h2>
       <div class="field"><span class="lbl">Kiểu xử lý</span><div class="grid2" id="modes" style="grid-template-columns:1fr 1fr">${MODES.map(([k, l]) => `<button class="opt" data-k="${k}" aria-pressed="${k === S.mode}">${l}</button>`).join('')}</div></div>
-      ${[['clean', 'Xoá nền, ám màu & bóng', 0, 100], ['brightness', 'Độ sáng', -50, 50], ['contrast', 'Tương phản', -50, 50], ['sharpen', 'Độ nét chữ', 0, 100]].map(([k, l, a, b]) => `<div class="field"><div class="row" style="justify-content:space-between"><label class="lbl" for="s-${k}">${l}</label><span class="small" id="v-${k}"></span></div><input type="range" id="s-${k}" data-k="${k}" min="${a}" max="${b}" value="${S[k]}"></div>`).join('')}
+      ${[['clean', 'Xoá nền, ám màu & bóng', 0, 100], ['brightness', 'Độ sáng', -50, 50], ['contrast', 'Tương phản', -50, 50], ['sharpen', 'Độ nét chữ', 0, 100], ['faint', 'Xoá nét mờ (đường kẻ ô)', 0, 100]].map(([k, l, a, b]) => `<div class="field"><div class="row" style="justify-content:space-between"><label class="lbl" for="s-${k}">${l}</label><span class="small" id="v-${k}"></span></div><input type="range" id="s-${k}" data-k="${k}" min="${a}" max="${b}" value="${S[k]}"></div>`).join('')}
+      <label class="chk"><input type="checkbox" id="lines">Xoá đường kẻ ô / kẻ dòng của vở</label>
       <div class="field"><span class="lbl">Khổ giấy khi xuất PDF</span><div class="row" id="paper">${['A4', 'Letter', 'Theo ảnh'].map((p) => `<button class="opt" style="flex:1" data-p="${p}" aria-pressed="${p === S.paper}">${p}</button>`).join('')}</div></div>
       <div class="field"><label class="lbl" for="mg">Lề trang</label><select class="fld" id="mg"><option value="0">Không lề (in tràn)</option><option value="5">Nhỏ (5 mm)</option><option value="10">Vừa (10 mm)</option></select></div>
       <div class="field"><label class="lbl" for="fname">Tên tệp</label><input class="fld" id="fname" value="tai-lieu-sach.pdf"></div>
@@ -41,8 +42,8 @@ export default {
       <div class="stack" style="margin-top:auto"><button class="cta" id="pdf" disabled>Xuất PDF để in</button><button class="btn2" id="zip" disabled>Tải ảnh đã làm sạch (ZIP)</button><button class="btn2" id="prev" disabled>Xem trước PDF</button></div>`;
 
     const strip = $('#strip', ui.work), stage = $('#stage', ui.work), qin = $('#qin', ui.work), res = $('#res', ui.work);
-    const opts = () => ({ mode: S.mode, clean: S.clean / 100, brightness: S.brightness / 50, contrast: S.contrast / 50, sharpen: S.sharpen / 100 });
-    const labels = () => ['clean', 'brightness', 'contrast', 'sharpen'].forEach((k) => ($(`#v-${k}`, ui.panel).textContent = (S[k] > 0 && (k === 'brightness' || k === 'contrast') ? '+' : '') + S[k] + (k === 'clean' || k === 'sharpen' ? '%' : '')));
+    const opts = () => ({ mode: S.mode, clean: S.clean / 100, brightness: S.brightness / 50, contrast: S.contrast / 50, sharpen: S.sharpen / 100, faint: S.faint / 100, lines: S.lines });
+    const labels = () => ['clean', 'brightness', 'contrast', 'sharpen', 'faint'].forEach((k) => ($(`#v-${k}`, ui.panel).textContent = (S[k] > 0 && (k === 'brightness' || k === 'contrast') ? '+' : '') + S[k] + (k === 'clean' || k === 'sharpen' || k === 'faint' ? '%' : '')));
 
     // ---------- live preview ----------
     let timer = 0, showRaw = false;
@@ -138,6 +139,7 @@ export default {
     $('#modes', ui.panel).onclick = (e) => { const b = e.target.closest('button'); if (!b) return; S.mode = b.dataset.k; $$('#modes button', ui.panel).forEach((x) => x.setAttribute('aria-pressed', x === b)); schedule(); };
     ui.panel.addEventListener('input', (e) => { const k = e.target.dataset?.k; if (k && e.target.type === 'range') { S[k] = +e.target.value; labels(); schedule(); } });
     $('#paper', ui.panel).onclick = (e) => { const b = e.target.closest('button'); if (!b) return; S.paper = b.dataset.p; $$('#paper button', ui.panel).forEach((x) => x.setAttribute('aria-pressed', x === b)); };
+    $('#lines', ui.panel).onchange = (e) => { S.lines = e.target.checked; schedule(); };
     labels();
 
     // ---------- export ----------
