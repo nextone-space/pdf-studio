@@ -46,12 +46,89 @@ export function chooser(ui, onFile, { accept = 'application/pdf', multiple = fal
   $('#pk', ui.work).onclick = async () => handle(await pickFiles(accept, multiple));
 }
 
-/** HTML5 drag-reorder for children with data-i. Calls onMove(from,to). */
+/**
+ * Pointer-based drag-to-reorder: floating ghost, dashed placeholder, FLIP animation of siblings,
+ * edge auto-scroll, long-press on touch. Children of `list` with data-i are the items.
+ * onMove(from,to) is called once on drop if the order changed.
+ */
 export function sortable(list, onMove) {
-  let from = null;
-  list.addEventListener('dragstart', (e) => { const el = e.target.closest('[data-i]'); if (!el) return; from = +el.dataset.i; el.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; });
-  list.addEventListener('dragend', (e) => { e.target.closest?.('[data-i]')?.classList.remove('drag'); from = null; });
-  list.addEventListener('dragover', (e) => { if (from != null) e.preventDefault(); });
-  list.addEventListener('drop', (e) => { const el = e.target.closest('[data-i]'); if (!el || from == null) return; e.preventDefault(); const to = +el.dataset.i; if (to !== from) onMove(from, to); });
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const items = () => [...list.children].filter((c) => c.dataset.i !== undefined);
+  list.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target.closest('button:not(.pgbtn),input,select,textarea,a,label')) return;
+    const item = e.target.closest('[data-i]');
+    if (!item || item.parentElement !== list) return;
+    const touch = e.pointerType === 'touch';
+    const sx = e.clientX, sy = e.clientY, id = e.pointerId;
+    let x = sx, y = sy, drag = null, timer = null, raf = 0;
+    const from = items().indexOf(item);
+    const flip = (mutate) => {
+      const els = items().filter((el) => el !== item), before = new Map(els.map((el) => [el, el.getBoundingClientRect()]));
+      mutate();
+      if (reduce) return;
+      for (const el of els) {
+        const a = before.get(el), b = el.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
+        if (!dx && !dy) continue;
+        el.style.transition = 'none'; el.style.transform = `translate(${dx}px,${dy}px)`;
+        el.getBoundingClientRect();
+        el.style.transition = 'transform .2s cubic-bezier(.2,.8,.2,1)'; el.style.transform = '';
+      }
+    };
+    const begin = () => {
+      const r = item.getBoundingClientRect();
+      const ghost = item.cloneNode(true);
+      ghost.removeAttribute('data-i'); ghost.classList.add('ghost');
+      Object.assign(ghost.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: 0, zIndex: 100, pointerEvents: 'none' });
+      document.body.append(ghost); document.body.classList.add('dragging');
+      item.classList.add('ph');
+      drag = { ghost, ox: sx - r.left, oy: sy - r.top };
+      if (navigator.vibrate && touch) navigator.vibrate(8);
+      tick();
+    };
+    const place = () => {
+      drag.ghost.style.transform = `translate(${x - sx}px,${y - sy}px) scale(1.04) rotate(1.5deg)`;
+      const over = items().find((el) => { if (el === item) return false; const r = el.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; });
+      if (!over) return;
+      const arr = items(), oi = arr.indexOf(over), ci = arr.indexOf(item);
+      flip(() => (oi > ci ? over.after(item) : over.before(item)));
+    };
+    const tick = () => {
+      if (!drag) return;
+      const edge = 70, v = y < edge ? -Math.ceil((edge - y) / 5) : y > innerHeight - edge ? Math.ceil((y - (innerHeight - edge)) / 5) : 0;
+      if (v) scrollBy(0, v);
+      place(); raf = requestAnimationFrame(tick);
+    };
+    const move = (ev) => {
+      if (ev.pointerId !== id) return; x = ev.clientX; y = ev.clientY;
+      if (!drag) {
+        const d = Math.hypot(x - sx, y - sy);
+        if (touch) { if (d > 8) cleanup(); return; }
+        if (d > 5) begin();
+      }
+    };
+    const block = (ev) => { if (drag) ev.preventDefault(); };
+    const noClick = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+    const cleanup = (fin) => {
+      clearTimeout(timer); cancelAnimationFrame(raf);
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); removeEventListener('touchmove', block);
+      document.body.classList.remove('dragging');
+      if (!drag) return;
+      const d = drag; drag = null;
+      addEventListener('click', noClick, { capture: true, once: true }); setTimeout(() => removeEventListener('click', noClick, true), 0);
+      const to = items().indexOf(item);
+      const done = () => { d.ghost.remove(); item.classList.remove('ph'); if (fin && to !== from) onMove(from, to); };
+      const r = item.getBoundingClientRect();
+      if (reduce) return done();
+      d.ghost.style.transition = 'transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .18s';
+      d.ghost.style.transform = `translate(${r.left - (sx - d.ox)}px,${r.top - (sy - d.oy)}px)`;
+      d.ghost.classList.remove('ghost'); d.ghost.classList.add('landing');
+      setTimeout(done, 190);
+    };
+    const up = (ev) => { if (ev.pointerId === id) cleanup(ev.type === 'pointerup'); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    addEventListener('touchmove', block, { passive: false });
+    if (touch) timer = setTimeout(begin, 250);
+  });
 }
 export const moveItem = (arr, from, to) => { const [x] = arr.splice(from, 1); arr.splice(to, 0, x); };

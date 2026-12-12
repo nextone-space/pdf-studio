@@ -32,7 +32,7 @@ export default {
       $('#go', ui.panel).disabled = $('#prev', ui.panel).disabled = files.length < 2 || ok.some((r) => !r || !r.length);
     };
     const draw = () => {
-      list.innerHTML = files.map((f, i) => `<div class="listrow" draggable="true" data-i="${i}">
+      list.innerHTML = files.map((f, i) => `<div class="listrow" data-i="${i}">
         <span aria-hidden="true" style="color:#9AA1AE;cursor:grab">${svg('doc', { size: 18 })}</span><span class="num">${i + 1}</span>
         <div class="thumbbox" style="width:44px;height:58px;border:1px solid var(--line);border-radius:4px;overflow:hidden;background:#FAFBFC;flex:none"></div>
         <div style="flex:1 1 200px;min-width:0"><div style="font-size:15px;font-weight:600;overflow-wrap:anywhere">${esc(f.file.name)}</div><div class="small" style="margin-top:3px">${f.pages} trang · ${fmtSize(f.file.size)}</div></div>

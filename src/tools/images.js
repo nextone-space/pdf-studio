@@ -18,7 +18,7 @@ export default {
     const ui = shell(root, 'Ảnh sang PDF', '<button class="btn2" id="byname">Sắp xếp theo tên</button><button class="btn2" id="bydate">Theo ngày chụp</button><button class="btn-dark" id="add">+ Thêm ảnh</button>');
     ui.panel.hidden = false;
     const imgs = []; let sel = -1; let size = 'A4', orient = 'Dọc';
-    ui.work.innerHTML = `<div class="hint">Kéo thả để đổi thứ tự trang. Dùng nút xoay/xoá trên từng ảnh.</div><div class="grid" id="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))"></div><button class="dropslim" id="slim">Kéo thêm ảnh vào đây, hoặc nhấp để chọn</button>`;
+    ui.work.innerHTML = `<div class="hint">Giữ và kéo ảnh để đổi thứ tự (trên máy cảm ứng: nhấn giữ). Bàn phím: chọn ảnh rồi Alt + ← / →.</div><div class="grid" id="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))"></div><button class="dropslim" id="slim">Kéo thêm ảnh vào đây, hoặc nhấp để chọn</button>`;
     ui.panel.innerHTML = `<h2>Thiết lập PDF</h2>
       <div class="field"><span class="lbl">Khổ giấy</span><div class="row" id="sz">${['A4', 'Letter', 'A5', 'Theo ảnh'].map((s) => `<button class="opt" style="flex:1" data-v="${s}" aria-pressed="${s === size}">${s}</button>`).join('')}</div></div>
       <div class="field"><span class="lbl">Hướng trang</span><div class="row" id="or">${['Dọc', 'Ngang'].map((s) => `<button class="opt" style="flex:1" data-v="${s}" aria-pressed="${s === orient}">${s}</button>`).join('')}</div></div>
@@ -31,8 +31,8 @@ export default {
     const grid = $('#grid', ui.work);
     const refresh = () => { $('#cnt', ui.panel).textContent = `${imgs.length} ảnh · ${imgs.length} trang`; $('#tot', ui.panel).textContent = fmtSize(imgs.reduce((s, i) => s + i.file.size, 0)); $('#go', ui.panel).disabled = $('#prev', ui.panel).disabled = !imgs.length; };
     const draw = () => {
-      grid.innerHTML = imgs.map((im, i) => `<div class="pg" draggable="true" data-i="${i}">
-        <div class="pgbtn ${i === sel ? 'on' : ''}" data-pick="${i}" role="button" tabindex="0" aria-label="Ảnh ${esc(im.file.name)}" style="cursor:grab"><img src="${im.url}" alt="" style="transform:rotate(${im.rot}deg);${im.rot % 180 ? 'max-width:75%;max-height:75%' : ''}"><span class="tag" style="left:6px;right:auto;bottom:auto;top:6px;background:var(--ink);color:#fff">${i + 1}</span></div>
+      grid.innerHTML = imgs.map((im, i) => `<div class="pg" data-i="${i}">
+        <div class="pgbtn ${i === sel ? 'on' : ''}" data-pick="${i}" role="button" tabindex="0" aria-label="Ảnh ${esc(im.file.name)}" ><img src="${im.url}" alt="" style="transform:rotate(${im.rot}deg);${im.rot % 180 ? 'max-width:75%;max-height:75%' : ''}"><span class="tag" style="left:6px;right:auto;bottom:auto;top:6px;background:var(--ink);color:#fff">${i + 1}</span></div>
         <div class="row" style="width:100%;justify-content:space-between;flex-wrap:nowrap"><span class="small" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1">${esc(im.file.name)}</span><button class="ib" data-rot="${i}" aria-label="Xoay ảnh" style="width:32px;height:32px">${svg('rot', { size: 14 })}</button><button class="ib" data-rm="${i}" aria-label="Xoá ảnh" style="width:32px;height:32px">${svg('trash', { size: 14, color: '#B42318' })}</button></div></div>`).join('');
       refresh();
     };
@@ -43,7 +43,12 @@ export default {
       else sel = +b.dataset.pick;
       draw();
     });
-    sortable(grid, (a, b) => { moveItem(imgs, a, b); draw(); });
+    sortable(grid, (a, b) => { moveItem(imgs, a, b); sel = b; draw(); });
+    grid.addEventListener('keydown', (e) => {
+      const b = e.target.closest('[data-pick]'); if (!b || !e.altKey || !/^Arrow(Left|Right)$/.test(e.key)) return;
+      const i = +b.dataset.pick, j = e.key === 'ArrowLeft' ? i - 1 : i + 1; if (j < 0 || j >= imgs.length) return;
+      e.preventDefault(); moveItem(imgs, i, j); sel = j; draw(); grid.querySelector(`[data-pick="${j}"]`).focus();
+    });
     const addFiles = (fs) => { fs = fs.filter(isImage); if (!fs.length) return; for (const f of fs) imgs.push({ file: f, url: URL.createObjectURL(f), rot: 0 }); draw(); };
     const choose = async () => addFiles(await pickFiles('image/*', true));
     $('#add', ui.head).onclick = $('#slim', ui.work).onclick = choose;

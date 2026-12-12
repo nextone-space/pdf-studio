@@ -141,3 +141,30 @@ test('images: two PNGs become a 2-page A4 pdf', async ({ page }) => {
   expect(d.getPageCount()).toBe(2);
   expect(Math.round(d.getPage(0).getWidth())).toBe(595);
 });
+
+test('images: drag to reorder with pointer, and Alt+Arrow with keyboard', async ({ page }) => {
+  const mk = (c) => Buffer.from(c, 'base64');
+  const red = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  await page.goto('/#/images');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#add')]);
+  await fc.setFiles(['one.png', 'two.png', 'three.png'].map((name) => ({ name, mimeType: 'image/png', buffer: mk(red) })));
+  const names = () => page.locator('.pg .small').allTextContents();
+  expect(await names()).toEqual(['one.png', 'two.png', 'three.png']);
+
+  const a = await page.locator('.pg >> nth=0').boundingBox();
+  const c = await page.locator('.pg >> nth=2').boundingBox();
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + a.width / 2 + 30, a.y + a.height / 2 + 10, { steps: 4 });
+  await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2, { steps: 12 });
+  await expect(page.locator('.ghost')).toBeVisible();
+  await expect(page.locator('.ph')).toHaveCount(1);
+  await expect(page).toHaveScreenshot('images-dragging.png', { mask: [page.locator('.ghost')] });
+  await page.mouse.up();
+  await expect(page.locator('.ghost, .landing')).toHaveCount(0);
+  expect(await names()).toEqual(['two.png', 'three.png', 'one.png']);
+
+  await page.locator('[data-pick="2"]').focus();
+  await page.keyboard.press('Alt+ArrowLeft');
+  expect(await names()).toEqual(['two.png', 'one.png', 'three.png']);
+});

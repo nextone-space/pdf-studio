@@ -84,3 +84,23 @@ h1{margin:4px 0 0;font-size:24px;font-weight:700}
 .vh{position:absolute;left:-9999px}
 @media (max-width:760px){.work{padding:20px 16px}.panel{max-width:none;border-left:0;border-top:1px solid var(--line)}.side{max-width:none;flex-basis:100%;flex-direction:row;flex-wrap:wrap;padding:12px}.brand{padding:0 8px}.sep,.cap{display:none}}
 [hidden]{display:none!important}
+
+/* drag & motion polish */
+.pg,.listrow{transition:box-shadow .15s,transform .15s}
+.pg[data-i]{cursor:grab;touch-action:pan-y}
+.listrow[data-i]{cursor:grab;touch-action:pan-y}
+.pg:hover .pgbtn,.listrow:hover{box-shadow:0 4px 14px rgba(20,22,26,.08)}
+.ph{opacity:.35;outline:2px dashed var(--pri);outline-offset:-2px;border-radius:12px}
+.ph>*{visibility:hidden}
+.ghost{box-shadow:0 18px 40px rgba(20,22,26,.28);cursor:grabbing;opacity:.96;background:#fff;border-radius:14px;will-change:transform}
+.landing{box-shadow:0 2px 8px rgba(20,22,26,.12);background:#fff;border-radius:14px}
+.ghost .pgbtn,.landing .pgbtn{cursor:grabbing}
+body.dragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
+body.dragging *{cursor:grabbing!important}
+@keyframes pop{from{opacity:0;transform:translateY(6px) scale(.97)}to{opacity:1;transform:none}}
+.tool,.card{animation:pop .22s ease-out both}
+.tool{transition:border-color .15s,box-shadow .15s,transform .15s}
+.tool:hover{box-shadow:0 8px 20px rgba(47,91,234,.12);transform:translateY(-2px)}
+.cta,.btn2,.btn-dark,.opt,.pill,.level{transition:background .15s,transform .1s,box-shadow .15s,border-color .15s}
+.cta:active,.btn2:active,.btn-dark:active,.opt:active,.pill:active{transform:scale(.97)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
