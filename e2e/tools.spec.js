@@ -168,3 +168,25 @@ test('images: drag to reorder with pointer, and Alt+Arrow with keyboard', async 
   await page.keyboard.press('Alt+ArrowLeft');
   expect(await names()).toEqual(['two.png', 'one.png', 'three.png']);
 });
+
+test('images: hovering a dragged item over a neighbour does not flicker', async ({ page }) => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await page.goto('/#/images');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#add')]);
+  await fc.setFiles(['1', '2', '3', '4'].map((n) => ({ name: n + '.png', mimeType: 'image/png', buffer: png })));
+  const a = await page.locator('.pg >> nth=0').boundingBox();
+  const b = await page.locator('.pg >> nth=1').boundingBox();
+  await page.evaluate(() => { window.__moves = 0; new MutationObserver((m) => (window.__moves += m.length)).observe(document.querySelector('#grid'), { childList: true }); });
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + a.width / 2 + 20, a.y + a.height / 2, { steps: 3 });
+  // enter neighbour's centre, then wiggle inside it for a while
+  const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+  await page.mouse.move(cx, cy, { steps: 8 });
+  for (let i = 0; i < 40; i++) await page.mouse.move(cx + ((i % 2) * 2 - 1) * 6, cy + ((i % 3) - 1) * 6);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => window.__moves)).toBeLessThanOrEqual(2); // one swap (remove+insert), never ping-pong
+  await page.mouse.up();
+  await expect(page.locator('.landing, .ghost')).toHaveCount(0);
+  expect(await page.locator('.pg .small').allTextContents()).toEqual(['2.png', '1.png', '3.png', '4.png']);
+});

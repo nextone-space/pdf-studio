@@ -82,13 +82,20 @@ export function sortable(list, onMove) {
       Object.assign(ghost.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', margin: 0, zIndex: 100, pointerEvents: 'none' });
       document.body.append(ghost); document.body.classList.add('dragging');
       item.classList.add('ph');
+      if (getComputedStyle(list).position === 'static') list.style.position = 'relative';
       drag = { ghost, ox: sx - r.left, oy: sy - r.top };
       if (navigator.vibrate && touch) navigator.vibrate(8);
       tick();
     };
     const place = () => {
       drag.ghost.style.transform = `translate(${x - sx}px,${y - sy}px) scale(1.04) rotate(1.5deg)`;
-      const over = items().find((el) => { if (el === item) return false; const r = el.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; });
+      // Hit-test against layout (untransformed) boxes, shrunk 25% per side: no flapping while siblings animate.
+      const lr = list.getBoundingClientRect();
+      const over = items().find((el) => {
+        if (el === item) return false;
+        const l = lr.left + el.offsetLeft, t = lr.top + el.offsetTop, w = el.offsetWidth, h = el.offsetHeight;
+        return x >= l + w * 0.25 && x <= l + w * 0.75 && y >= t + h * 0.25 && y <= t + h * 0.75;
+      });
       if (!over) return;
       const arr = items(), oi = arr.indexOf(over), ci = arr.indexOf(item);
       flip(() => (oi > ci ? over.after(item) : over.before(item)));
